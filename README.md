@@ -262,6 +262,14 @@ You get the same process isolation plus live output, auto-restart, blackout sche
 
 ---
 
+## Why I built this
+
+I run a lot of long-lived processes — scrapers, bots, workers, APIs — and managing them was always the same story: write a `.sh` script for each one, wrap it with `timeout` for safety, hack together `cron` rules for blackout windows, and juggle `tmux` sessions to see what's actually happening. Every new project meant repeating the same boilerplate.
+
+I wanted a single tool where I could declare all my processes in one config file and get auto-restart, timeouts, blackout scheduling, and live output monitoring out of the box — without writing another shell script. So I built `runme`.
+
+---
+
 ## Contributing
 
 Contributions are welcome! Feel free to open an issue or submit a pull request.
