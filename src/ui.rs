@@ -12,6 +12,7 @@ const COLOR_RUNNING: Color    = Color::Green;
 const COLOR_STOPPED: Color    = Color::DarkGray;
 const COLOR_CRASHED: Color    = Color::Red;
 const COLOR_RESTARTING: Color = Color::Yellow;
+const COLOR_BLACKEDOUT: Color = Color::Magenta;
 const COLOR_ACCENT: Color     = Color::Cyan;
 const COLOR_BG_BAR: Color     = Color::Rgb(25, 25, 35);
 const COLOR_SELECTED_BG: Color = Color::Rgb(45, 45, 65);
@@ -77,6 +78,7 @@ fn draw_script_list(frame: &mut Frame, app: &mut App, area: Rect) {
                 Status::Stopped       => ("○", COLOR_STOPPED),
                 Status::Crashed(_)    => ("✖", COLOR_CRASHED),
                 Status::Restarting(_) => ("↺", COLOR_RESTARTING),
+                Status::BlackedOut    => ("⊘", COLOR_BLACKEDOUT),
             };
 
             let extra = match &p.status {
@@ -147,6 +149,7 @@ fn draw_output(frame: &mut Frame, app: &mut App, area: Rect) {
         Status::Stopped         => (" ○ stopped",    COLOR_STOPPED),
         Status::Crashed(_)      => (" ✖ crashed",    COLOR_CRASHED),
         Status::Restarting(_)   => (" ↺ restarting", COLOR_RESTARTING),
+        Status::BlackedOut      => (" ⊘ blacked out", COLOR_BLACKEDOUT),
     };
 
     let title = Line::from(vec![

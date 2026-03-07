@@ -8,6 +8,9 @@ args        = ["scripts/scraper.py"]
 autostart   = true
 auto_restart = true
 restart_delay_secs = 5
+blackout    = [
+    { start = "Sat 18:00", end = "Sun 15:00" },
+]
 
 [[scripts]]
 name        = "worker"

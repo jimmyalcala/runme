@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{self, KeyCode, KeyEventKind};
 
-use crate::config::ScriptConfig;
+use crate::config::{self, ScriptConfig};
 
 pub const MAX_LINES: usize = 1000;
 
@@ -19,6 +19,7 @@ pub enum Status {
     Stopped,
     Crashed(i32),
     Restarting(u64),
+    BlackedOut,
 }
 
 pub struct ManagedProcess {
@@ -115,6 +116,13 @@ impl App {
     pub fn spawn_process(&mut self, id: usize) {
         let c = &self.processes[id].config;
 
+        if config::is_in_blackout(c) {
+            self.processes[id].status = Status::BlackedOut;
+            self.processes[id].restart_at = None;
+            self.log(id, "⊘  Blackout window active — not starting".to_string());
+            return;
+        }
+
         let mut cmd = Command::new(&c.command);
         cmd.args(&c.args)
             .stdout(Stdio::piped())
@@ -191,6 +199,35 @@ impl App {
 
     pub fn tick(&mut self) {
         for i in 0..self.processes.len() {
+            let in_blackout = config::is_in_blackout(&self.processes[i].config);
+
+            // Stop running processes that enter a blackout window
+            if self.processes[i].status == Status::Running && in_blackout {
+                self.stop_process(i);
+                self.processes[i].status = Status::BlackedOut;
+                self.log(i, "⊘  Blackout window started — process stopped".to_string());
+                continue;
+            }
+
+            // Cancel pending restarts during blackout
+            if in_blackout && self.processes[i].restart_at.is_some() {
+                self.processes[i].restart_at = None;
+                self.processes[i].status = Status::BlackedOut;
+                self.log(i, "⊘  Blackout window active — restart cancelled".to_string());
+                continue;
+            }
+
+            // Resume when blackout ends
+            if self.processes[i].status == Status::BlackedOut && !in_blackout {
+                self.log(i, "✔  Blackout window ended".to_string());
+                if self.processes[i].config.autostart {
+                    self.spawn_process(i);
+                } else {
+                    self.processes[i].status = Status::Stopped;
+                }
+                continue;
+            }
+
             if self.processes[i].status == Status::Running {
                 let exit_code = self.processes[i]
                     .child

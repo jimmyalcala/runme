@@ -13,7 +13,7 @@ use crossterm::{
 use ratatui::{backend::CrosstermBackend, Terminal};
 
 use app::{App, AppEvent};
-use config::Config;
+use config::{Config, validate_blackouts};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // ── Load config ─────────────────────────────────────────────────────────
@@ -34,6 +34,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     if config.scripts.is_empty() {
         eprintln!("No scripts defined in {}", config_path);
+        std::process::exit(1);
+    }
+
+    // ── Validate blackout windows ─────────────────────────────────────────────
+    let blackout_errors = validate_blackouts(&config);
+    if !blackout_errors.is_empty() {
+        eprintln!("Blackout configuration errors:");
+        for err in &blackout_errors {
+            eprintln!("  • {}", err);
+        }
         std::process::exit(1);
     }
 
