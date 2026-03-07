@@ -25,6 +25,7 @@ A lightweight, interactive TUI process manager for developers and sysadmins. Rep
 - **Live output panel** — stdout and stderr from each process, streamed in real time
 - **Configurable auto-restart** — crashed processes restart automatically after a configurable delay
 - **Blackout windows** — define weekly time ranges when a script must NOT run (e.g. maintenance windows, off-peak hours)
+- **Process timeout** — automatically kill processes that run longer than a specified duration
 - **TOML configuration** — define all your scripts, arguments, environment variables, and scheduling in one file
 - **Start / Stop / Restart** any process with a single keypress
 - **Scrollable output history** — per-process log buffer (up to 1 000 lines)
@@ -138,6 +139,27 @@ auto_restart = false
 | `auto_restart` | bool | `true` | Restart automatically if the process crashes |
 | `restart_delay_secs` | int | `5` | Seconds to wait before auto-restarting |
 | `blackout` | array of objects | `[]` | Weekly time windows when the script must NOT run |
+| `timeout_secs` | int | `0` | Kill the process after this many seconds (`0` = no timeout) |
+
+### Process timeout
+
+Set `timeout_secs` to automatically kill a process that runs longer than the specified duration. This is useful for batch jobs, scrapers, or any task that should not run indefinitely.
+
+```toml
+[[scripts]]
+name         = "data-export"
+command      = "python3"
+args         = ["export.py"]
+timeout_secs = 300          # kill after 5 minutes
+auto_restart = true         # restart after timeout
+restart_delay_secs = 10
+```
+
+**Behavior:**
+- When the elapsed time exceeds `timeout_secs`, the process is **killed immediately**
+- If `auto_restart = true`, the process will restart after `restart_delay_secs`
+- The script list shows a countdown (`⏱120s`) next to processes with a timeout
+- Set to `0` (default) to disable the timeout
 
 ### Blackout windows
 
