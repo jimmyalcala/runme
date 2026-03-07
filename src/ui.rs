@@ -84,7 +84,16 @@ fn draw_script_list(frame: &mut Frame, app: &mut App, area: Rect) {
             let extra = match &p.status {
                 Status::Restarting(s) => format!(" {}s", s),
                 Status::Crashed(c)    => format!(" ({})", c),
-                Status::Running       => p.pid.map(|pid| format!(" {}", pid)).unwrap_or_default(),
+                Status::Running => {
+                    let pid_str = p.pid.map(|pid| format!(" {}", pid)).unwrap_or_default();
+                    if p.config.timeout_secs > 0 {
+                        let elapsed = p.started_at.map(|s| s.elapsed().as_secs()).unwrap_or(0);
+                        let remaining = p.config.timeout_secs.saturating_sub(elapsed);
+                        format!("{} ⏱{}s", pid_str, remaining)
+                    } else {
+                        pid_str
+                    }
+                }
                 _                     => String::new(),
             };
 

@@ -40,6 +40,10 @@ pub struct ScriptConfig {
     /// Time windows when the script must NOT run
     #[serde(default)]
     pub blackout: Vec<BlackoutWindow>,
+
+    /// Kill the process if it runs longer than this many seconds (0 = no timeout)
+    #[serde(default)]
+    pub timeout_secs: u64,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -259,6 +263,7 @@ mod tests {
             auto_restart: true,
             restart_delay_secs: 5,
             blackout,
+            timeout_secs: 0,
         }
     }
 
@@ -893,5 +898,80 @@ mod tests {
         "#;
         let config: Config = toml::from_str(toml_str).unwrap();
         assert!(config.scripts[0].blackout.is_empty());
+    }
+
+    // ─── Timeout config parsing ────────────────────────────────────────
+
+    #[test]
+    fn parse_toml_with_timeout() {
+        let toml_str = r#"
+            [[scripts]]
+            name = "job"
+            command = "python3"
+            args = ["task.py"]
+            timeout_secs = 300
+        "#;
+        let config: Config = toml::from_str(toml_str).unwrap();
+        assert_eq!(config.scripts[0].timeout_secs, 300);
+    }
+
+    #[test]
+    fn parse_toml_timeout_default_zero() {
+        let toml_str = r#"
+            [[scripts]]
+            name = "test"
+            command = "echo"
+        "#;
+        let config: Config = toml::from_str(toml_str).unwrap();
+        assert_eq!(config.scripts[0].timeout_secs, 0);
+    }
+
+    #[test]
+    fn parse_toml_timeout_zero_explicit() {
+        let toml_str = r#"
+            [[scripts]]
+            name = "test"
+            command = "echo"
+            timeout_secs = 0
+        "#;
+        let config: Config = toml::from_str(toml_str).unwrap();
+        assert_eq!(config.scripts[0].timeout_secs, 0);
+    }
+
+    #[test]
+    fn parse_toml_timeout_large_value() {
+        let toml_str = r#"
+            [[scripts]]
+            name = "test"
+            command = "echo"
+            timeout_secs = 86400
+        "#;
+        let config: Config = toml::from_str(toml_str).unwrap();
+        assert_eq!(config.scripts[0].timeout_secs, 86400); // 24 hours
+    }
+
+    #[test]
+    fn parse_toml_timeout_with_all_features() {
+        let toml_str = r#"
+            [[scripts]]
+            name = "full"
+            command = "python3"
+            args = ["job.py"]
+            autostart = true
+            auto_restart = true
+            restart_delay_secs = 10
+            timeout_secs = 600
+            blackout = [
+                { start = "Sat 18:00", end = "Sun 15:00" },
+            ]
+            [scripts.env]
+            MODE = "production"
+        "#;
+        let config: Config = toml::from_str(toml_str).unwrap();
+        let s = &config.scripts[0];
+        assert_eq!(s.timeout_secs, 600);
+        assert_eq!(s.blackout.len(), 1);
+        assert_eq!(s.env.get("MODE").unwrap(), "production");
+        assert_eq!(s.restart_delay_secs, 10);
     }
 }

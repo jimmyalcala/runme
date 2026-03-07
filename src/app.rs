@@ -31,6 +31,7 @@ pub struct ManagedProcess {
     pub restart_at: Option<Instant>,
     pub restart_count: u32,
     pub pid: Option<u32>,
+    pub started_at: Option<Instant>,
 }
 
 // ─── Internal events ─────────────────────────────────────────────────────────
@@ -88,6 +89,7 @@ impl App {
                 restart_at: None,
                 restart_count: 0,
                 pid: None,
+                started_at: None,
             })
             .collect();
 
@@ -165,6 +167,7 @@ impl App {
                 self.processes[id].status = Status::Running;
                 self.processes[id].restart_at = None;
                 self.processes[id].pid = Some(pid);
+                self.processes[id].started_at = Some(Instant::now());
                 self.log(id, format!("▶  Started  (pid {})", pid));
             }
             Err(e) => {
@@ -184,6 +187,7 @@ impl App {
         self.processes[id].status = Status::Stopped;
         self.processes[id].restart_at = None;
         self.processes[id].pid = None;
+        self.processes[id].started_at = None;
         self.log(id, "■  Stopped".to_string());
     }
 
@@ -226,6 +230,38 @@ impl App {
                     self.processes[i].status = Status::Stopped;
                 }
                 continue;
+            }
+
+            // Kill process if it exceeded its timeout
+            if self.processes[i].status == Status::Running {
+                let timeout = self.processes[i].config.timeout_secs;
+                if timeout > 0 {
+                    if let Some(started) = self.processes[i].started_at {
+                        if started.elapsed() >= Duration::from_secs(timeout) {
+                            self.log(
+                                i,
+                                format!("⏱  Timeout ({}s exceeded) — killing process", timeout),
+                            );
+                            if let Some(ref mut c) = self.processes[i].child {
+                                let _ = c.kill();
+                            }
+                            self.processes[i].child = None;
+                            self.processes[i].pid = None;
+                            self.processes[i].started_at = None;
+                            self.processes[i].status = Status::Crashed(-1);
+                            self.processes[i].restart_count += 1;
+
+                            if self.processes[i].config.auto_restart {
+                                let delay = self.processes[i].config.restart_delay_secs;
+                                let at = Instant::now() + Duration::from_secs(delay);
+                                self.processes[i].restart_at = Some(at);
+                                self.processes[i].status = Status::Restarting(delay);
+                                self.log(i, format!("↺  Restarting in {}s...", delay));
+                            }
+                            continue;
+                        }
+                    }
+                }
             }
 
             if self.processes[i].status == Status::Running {
