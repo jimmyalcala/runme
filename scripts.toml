@@ -1,0 +1,55 @@
+# runme config
+# Usage: runme scripts.toml  (or just runme if the file is named scripts.toml)
+
+[[scripts]]
+name        = "scraper"
+command     = "python3"
+args        = ["scripts/scraper.py"]
+autostart   = true
+auto_restart = true
+restart_delay_secs = 5
+
+[[scripts]]
+name        = "worker"
+command     = "python3"
+args        = ["scripts/worker.py", "--workers=4"]
+autostart   = true
+auto_restart = true
+restart_delay_secs = 3
+
+[[scripts]]
+name        = "api"
+command     = "python3"
+args        = ["scripts/api.py", "--port=8080"]
+autostart   = true
+auto_restart = true
+restart_delay_secs = 5
+[scripts.env]
+DATABASE_URL = "postgres://localhost/mydb"
+SECRET_KEY   = "my-secret-key"
+
+[[scripts]]
+name        = "monitor"
+command     = "python3"
+args        = ["scripts/monitor.py"]
+autostart   = true
+auto_restart = true
+restart_delay_secs = 10
+
+[[scripts]]
+name        = "backup"
+command     = "bash"
+args        = ["scripts/backup.sh"]
+autostart   = false
+auto_restart = false
+restart_delay_secs = 30
+
+[[scripts]]
+name        = "cleaner"
+command     = "python3"
+args        = ["scripts/cleaner.py", "--dry-run"]
+autostart   = true
+auto_restart = true
+restart_delay_secs = 5
+[scripts.env]
+LOG_LEVEL = "INFO"

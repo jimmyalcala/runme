@@ -1,0 +1,332 @@
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crossterm::event::{self, KeyCode, KeyEventKind};
+
+use crate::config::ScriptConfig;
+
+pub const MAX_LINES: usize = 1000;
+
+// ─── Process status ──────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Status {
+    Running,
+    Stopped,
+    Crashed(i32),
+    Restarting(u64),
+}
+
+pub struct ManagedProcess {
+    pub config: ScriptConfig,
+    pub status: Status,
+    pub child: Option<Child>,
+    pub output: VecDeque<String>,
+    pub scroll: usize, // usize::MAX = follow end
+    pub restart_at: Option<Instant>,
+    pub restart_count: u32,
+    pub pid: Option<u32>,
+}
+
+// ─── Internal events ─────────────────────────────────────────────────────────
+
+pub enum AppEvent {
+    Output(usize, String),
+    Key(crossterm::event::KeyEvent),
+    Tick,
+}
+
+// ─── App state ───────────────────────────────────────────────────────────────
+
+pub struct App {
+    pub processes: Vec<ManagedProcess>,
+    pub selected: usize,
+    pub tx: Sender<AppEvent>,
+    pub rx: Receiver<AppEvent>,
+    pub should_quit: bool,
+    pub viewport_height: usize,
+}
+
+impl App {
+    pub fn new(configs: Vec<ScriptConfig>) -> Self {
+        let (tx, rx) = channel();
+
+        // Keyboard thread
+        let tx_key = tx.clone();
+        thread::spawn(move || loop {
+            if event::poll(Duration::from_millis(50)).unwrap_or(false) {
+                if let Ok(event::Event::Key(k)) = event::read() {
+                    if tx_key.send(AppEvent::Key(k)).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+
+        // Tick thread — checks process status every 250ms
+        let tx_tick = tx.clone();
+        thread::spawn(move || loop {
+            thread::sleep(Duration::from_millis(250));
+            if tx_tick.send(AppEvent::Tick).is_err() {
+                break;
+            }
+        });
+
+        let processes = configs
+            .into_iter()
+            .map(|c| ManagedProcess {
+                config: c,
+                status: Status::Stopped,
+                child: None,
+                output: VecDeque::new(),
+                scroll: usize::MAX,
+                restart_at: None,
+                restart_count: 0,
+                pid: None,
+            })
+            .collect();
+
+        App {
+            processes,
+            selected: 0,
+            tx,
+            rx,
+            should_quit: false,
+            viewport_height: 20,
+        }
+    }
+
+    // ─── Autostart ───────────────────────────────────────────────────────
+
+    pub fn autostart(&mut self) {
+        for i in 0..self.processes.len() {
+            if self.processes[i].config.autostart {
+                self.spawn_process(i);
+            }
+        }
+    }
+
+    // ─── Spawn a process ─────────────────────────────────────────────────
+
+    pub fn spawn_process(&mut self, id: usize) {
+        let c = &self.processes[id].config;
+
+        let mut cmd = Command::new(&c.command);
+        cmd.args(&c.args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+
+        for (k, v) in &c.env {
+            cmd.env(k, v);
+        }
+
+        match cmd.spawn() {
+            Ok(mut child) => {
+                let pid = child.id();
+
+                if let Some(out) = child.stdout.take() {
+                    let tx = self.tx.clone();
+                    thread::spawn(move || {
+                        for line in BufReader::new(out).lines().flatten() {
+                            if tx.send(AppEvent::Output(id, line)).is_err() {
+                                break;
+                            }
+                        }
+                    });
+                }
+
+                if let Some(err) = child.stderr.take() {
+                    let tx = self.tx.clone();
+                    thread::spawn(move || {
+                        for line in BufReader::new(err).lines().flatten() {
+                            if tx
+                                .send(AppEvent::Output(id, format!("[stderr] {}", line)))
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                    });
+                }
+
+                self.processes[id].child = Some(child);
+                self.processes[id].status = Status::Running;
+                self.processes[id].restart_at = None;
+                self.processes[id].pid = Some(pid);
+                self.log(id, format!("▶  Started  (pid {})", pid));
+            }
+            Err(e) => {
+                self.processes[id].status = Status::Crashed(-1);
+                self.log(id, format!("✖  Failed to start: {}", e));
+            }
+        }
+    }
+
+    // ─── Stop a process ──────────────────────────────────────────────────
+
+    pub fn stop_process(&mut self, id: usize) {
+        if let Some(ref mut c) = self.processes[id].child {
+            let _ = c.kill();
+        }
+        self.processes[id].child = None;
+        self.processes[id].status = Status::Stopped;
+        self.processes[id].restart_at = None;
+        self.processes[id].pid = None;
+        self.log(id, "■  Stopped".to_string());
+    }
+
+    // ─── Restart a process ───────────────────────────────────────────────
+
+    pub fn restart_process(&mut self, id: usize) {
+        self.log(id, "↺  Restarting...".to_string());
+        self.stop_process(id);
+        self.spawn_process(id);
+    }
+
+    // ─── Tick: check if any process died ─────────────────────────────────
+
+    pub fn tick(&mut self) {
+        for i in 0..self.processes.len() {
+            if self.processes[i].status == Status::Running {
+                let exit_code = self.processes[i]
+                    .child
+                    .as_mut()
+                    .and_then(|c| c.try_wait().ok().flatten())
+                    .map(|s| s.code().unwrap_or(-1));
+
+                if let Some(code) = exit_code {
+                    self.processes[i].child = None;
+                    self.processes[i].pid = None;
+                    self.processes[i].restart_count += 1;
+
+                    let auto_restart = self.processes[i].config.auto_restart;
+                    let delay = self.processes[i].config.restart_delay_secs;
+
+                    if auto_restart {
+                        let at = Instant::now() + Duration::from_secs(delay);
+                        self.processes[i].restart_at = Some(at);
+                        self.processes[i].status = Status::Restarting(delay);
+                        self.log(
+                            i,
+                            format!("✖  Exited (code {}). Restarting in {}s...", code, delay),
+                        );
+                    } else {
+                        self.processes[i].status = Status::Crashed(code);
+                        self.log(i, format!("✖  Exited (code {})", code));
+                    }
+                }
+            }
+
+            if let Some(at) = self.processes[i].restart_at {
+                let now = Instant::now();
+                if now >= at {
+                    self.processes[i].restart_at = None;
+                    self.spawn_process(i);
+                } else {
+                    let secs_left = (at - now).as_secs() + 1;
+                    self.processes[i].status = Status::Restarting(secs_left);
+                }
+            }
+        }
+    }
+
+    // ─── Handle keypresses ───────────────────────────────────────────────
+
+    pub fn handle_key(&mut self, key: crossterm::event::KeyEvent) {
+        if key.kind != KeyEventKind::Press {
+            return;
+        }
+
+        let id = self.selected;
+        let n = self.processes.len();
+        let vh = self.viewport_height;
+
+        match key.code {
+            KeyCode::Char('q') | KeyCode::Char('Q') => self.should_quit = true,
+
+            KeyCode::Up | KeyCode::Char('k') => {
+                if self.selected > 0 {
+                    self.selected -= 1;
+                }
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                if self.selected < n - 1 {
+                    self.selected += 1;
+                }
+            }
+
+            KeyCode::Char('r') => self.restart_process(id),
+
+            KeyCode::Char('s') => {
+                if self.processes[id].status == Status::Running {
+                    self.stop_process(id);
+                } else {
+                    self.spawn_process(id);
+                }
+            }
+
+            KeyCode::PageUp => {
+                let p = &mut self.processes[self.selected];
+                let max = p.output.len().saturating_sub(vh);
+                let current = p.scroll.min(max);
+                p.scroll = current.saturating_sub(vh / 2);
+            }
+            KeyCode::PageDown => {
+                let p = &mut self.processes[self.selected];
+                let max = p.output.len().saturating_sub(vh);
+                if p.scroll != usize::MAX {
+                    let next = p.scroll.saturating_add(vh / 2);
+                    if next >= max {
+                        p.scroll = usize::MAX;
+                    } else {
+                        p.scroll = next;
+                    }
+                }
+            }
+
+            KeyCode::Char('G') => {
+                self.processes[self.selected].scroll = usize::MAX;
+            }
+            KeyCode::Char('g') => {
+                self.processes[self.selected].scroll = 0;
+            }
+
+            KeyCode::Char('c') => {
+                self.processes[self.selected].output.clear();
+            }
+
+            _ => {}
+        }
+    }
+
+    // ─── Add output line ─────────────────────────────────────────────────
+
+    pub fn add_output(&mut self, id: usize, line: String) {
+        self.log(id, line);
+    }
+
+    // ─── Internal log with timestamp ─────────────────────────────────────
+
+    fn log(&mut self, id: usize, msg: String) {
+        let ts = chrono::Local::now().format("%H:%M:%S").to_string();
+        let p = &mut self.processes[id];
+        p.output.push_back(format!("[{}] {}", ts, msg));
+        while p.output.len() > MAX_LINES {
+            p.output.pop_front();
+        }
+    }
+
+    // ─── Kill all processes on exit ──────────────────────────────────────
+
+    pub fn kill_all(&mut self) {
+        for p in self.processes.iter_mut() {
+            if let Some(ref mut c) = p.child {
+                let _ = c.kill();
+            }
+        }
+    }
+}
