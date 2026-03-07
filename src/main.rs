@@ -73,9 +73,8 @@ fn run_loop(
     loop {
         terminal.draw(|frame| ui::draw(frame, app))?;
 
-        match app.rx.recv_timeout(Duration::from_millis(50)) {
-            Ok(event) => handle_event(app, event),
-            Err(_) => {}
+        if let Ok(event) = app.rx.recv_timeout(Duration::from_millis(50)) {
+            handle_event(app, event);
         }
 
         while let Ok(event) = app.rx.try_recv() {

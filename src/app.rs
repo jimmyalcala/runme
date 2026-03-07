@@ -131,7 +131,7 @@ impl App {
                 if let Some(out) = child.stdout.take() {
                     let tx = self.tx.clone();
                     thread::spawn(move || {
-                        for line in BufReader::new(out).lines().flatten() {
+                        for line in BufReader::new(out).lines().map_while(Result::ok) {
                             if tx.send(AppEvent::Output(id, line)).is_err() {
                                 break;
                             }
@@ -142,7 +142,7 @@ impl App {
                 if let Some(err) = child.stderr.take() {
                     let tx = self.tx.clone();
                     thread::spawn(move || {
-                        for line in BufReader::new(err).lines().flatten() {
+                        for line in BufReader::new(err).lines().map_while(Result::ok) {
                             if tx
                                 .send(AppEvent::Output(id, format!("[stderr] {}", line)))
                                 .is_err()
