@@ -38,7 +38,14 @@ src/
 
 ## Configuration
 
-Scripts are defined in `scripts.toml` with fields: `name`, `command`, `args`, `env`, `autostart`, `auto_restart`, `restart_delay_secs`.
+Scripts are defined in `scripts.toml` with fields: `name`, `command`, `args`, `env`, `autostart`, `auto_restart`, `restart_delay_secs`, `blackout`.
+
+## Blackout Windows
+
+- Defined per-script as `blackout = [{ start = "Day HH:MM", end = "Day HH:MM" }]`
+- Validated on startup in `config::validate_blackouts()` (format, overlaps, zero-length)
+- Runtime check via `config::is_in_blackout()` — called in `spawn_process()` and `tick()`
+- Status: `Status::BlackedOut` — shown as `⊘` magenta in UI
 
 ## Code Conventions
 
