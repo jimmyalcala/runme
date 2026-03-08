@@ -140,6 +140,27 @@ auto_restart = false
 | `restart_delay_secs` | int | `5` | Seconds to wait before auto-restarting |
 | `blackout` | array of objects | `[]` | Weekly time windows when the script must NOT run |
 | `timeout_secs` | int | `0` | Kill the process after this many seconds (`0` = no timeout) |
+| `working_dir` | string | *current dir* | Working directory for the process |
+
+### Working directory
+
+By default, all processes run in the directory where you launched `runme`. You can override this per script with `working_dir`:
+
+```toml
+[[scripts]]
+name        = "api"
+command     = "python3"
+args        = ["server.py"]
+working_dir = "/home/user/projects/api"
+
+[[scripts]]
+name        = "worker"
+command     = "node"
+args        = ["worker.js"]
+# no working_dir — runs in the current directory
+```
+
+This is especially useful when you keep all your TOML configs in a central folder and run `runme myproject.toml` from there, while each process needs to run in its own project directory.
 
 ### Process timeout
 
@@ -226,6 +247,7 @@ Blackout configuration errors:
 | `g` | Jump to the beginning of output |
 | `G` | Jump to the end (follow mode) |
 | `c` | Clear the output of the selected script |
+| `?` | Show help overlay |
 | `q` | Quit (kills all child processes) |
 
 ---

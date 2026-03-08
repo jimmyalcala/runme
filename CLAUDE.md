@@ -38,17 +38,35 @@ src/
 
 ## Configuration
 
-Scripts are defined in `scripts.toml` with fields: `name`, `command`, `args`, `env`, `autostart`, `auto_restart`, `restart_delay_secs`, `blackout`.
+Scripts are defined in `scripts.toml` with fields: `name`, `command`, `args`, `env`, `working_dir`, `autostart`, `auto_restart`, `restart_delay_secs`, `timeout_secs`, `blackout`.
 
-## Blackout Windows
+## Features
 
+### Blackout Windows
 - Defined per-script as `blackout = [{ start = "Day HH:MM", end = "Day HH:MM" }]`
 - Validated on startup in `config::validate_blackouts()` (format, overlaps, zero-length)
 - Runtime check via `config::is_in_blackout()` — called in `spawn_process()` and `tick()`
 - Status: `Status::BlackedOut` — shown as `⊘` magenta in UI
 
+### Process Timeout
+- `timeout_secs` (default 0 = disabled) kills processes that exceed the duration
+- Checked in `tick()` via `started_at` field on `ManagedProcess`
+- Triggers auto-restart if `auto_restart = true`
+- UI shows countdown `⏱120s` next to processes with timeout
+
+### Working Directory
+- `working_dir` (optional) sets the cwd for a process via `cmd.current_dir()`
+- Defaults to the directory where `runme` was launched
+- Supports absolute and relative paths
+
+### Help & About Overlays
+- `?` key shows help popup, `a` key shows about popup
+- Any key dismisses the overlay
+- `show_help` / `show_about` flags on `App` state
+
 ## Code Conventions
 
 - Run `cargo clippy` before committing — keep it warning-free
+- Run `cargo test` — currently 60 tests in `config.rs`
 - Use `map_while(Result::ok)` instead of `flatten()` on `lines()` iterators
 - Prefix unused match bindings with `_`
