@@ -2,7 +2,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, List, ListItem, ListState, Paragraph},
+    widgets::{Block, BorderType, Borders, Clear, List, ListItem, ListState, Paragraph},
     Frame,
 };
 
@@ -45,6 +45,14 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     draw_script_list(frame, app, cols[0]);
     draw_output(frame, app, cols[1]);
     draw_footer(frame, rows[2]);
+
+    if app.show_help {
+        draw_help(frame, area);
+    }
+
+    if app.show_about {
+        draw_about(frame, area);
+    }
 }
 
 // ─── Header ──────────────────────────────────────────────────────────────────
@@ -219,6 +227,8 @@ fn draw_footer(frame: &mut Frame, area: Rect) {
         ("PgUp/Dn","scroll"),
         ("g/G",    "top/end"),
         ("c",      "clear"),
+        ("?",      "help"),
+        ("a",      "about"),
         ("q",      "quit"),
     ];
 
@@ -240,5 +250,133 @@ fn draw_footer(frame: &mut Frame, area: Rect) {
     frame.render_widget(
         Paragraph::new(Line::from(spans)).style(Style::default().bg(COLOR_BG_BAR)),
         area,
+    );
+}
+
+// ─── Help overlay ────────────────────────────────────────────────────────────
+
+fn draw_help(frame: &mut Frame, area: Rect) {
+    let help_lines = vec![
+        ("↑ / ↓  or  k / j", "Navigate the script list"),
+        ("s",                 "Start or stop the selected script"),
+        ("r",                 "Restart the selected script"),
+        ("PgUp / PgDn",      "Scroll through output"),
+        ("g",                 "Jump to the beginning of output"),
+        ("G",                 "Jump to the end (follow mode)"),
+        ("c",                 "Clear the output of the selected script"),
+        ("?",                 "Toggle this help screen"),
+        ("q",                 "Quit (kills all child processes)"),
+    ];
+
+    let mut lines: Vec<Line> = vec![Line::raw("")];
+    for (key, desc) in &help_lines {
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("  {:20}", key),
+                Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(*desc, Style::default().fg(Color::White)),
+        ]));
+    }
+    lines.push(Line::raw(""));
+    lines.push(Line::from(Span::styled(
+        "  Press any key to close",
+        Style::default().fg(Color::DarkGray),
+    )));
+
+    let height = lines.len() as u16 + 2;
+    let width = 54;
+    let x = area.width.saturating_sub(width) / 2;
+    let y = area.height.saturating_sub(height) / 2;
+    let popup = Rect::new(x, y, width.min(area.width), height.min(area.height));
+
+    frame.render_widget(Clear, popup);
+    frame.render_widget(
+        Paragraph::new(lines).block(
+            Block::default()
+                .title(Span::styled(
+                    " Help ",
+                    Style::default().fg(COLOR_ACCENT).add_modifier(Modifier::BOLD),
+                ))
+                .borders(Borders::ALL)
+                .border_type(BorderType::Rounded)
+                .style(Style::default().bg(Color::Rgb(30, 30, 45))),
+        ),
+        popup,
+    );
+}
+
+// ─── About overlay ───────────────────────────────────────────────────────────
+
+fn draw_about(frame: &mut Frame, area: Rect) {
+    let lines = vec![
+        Line::raw(""),
+        Line::from(Span::styled(
+            "  runme v0.1.0",
+            Style::default().fg(COLOR_ACCENT).add_modifier(Modifier::BOLD),
+        )),
+        Line::raw(""),
+        Line::from(Span::styled(
+            "  A lightweight TUI process manager.",
+            Style::default().fg(Color::White),
+        )),
+        Line::from(Span::styled(
+            "  Define your scripts in a TOML file and",
+            Style::default().fg(Color::White),
+        )),
+        Line::from(Span::styled(
+            "  manage them from a single dashboard.",
+            Style::default().fg(Color::White),
+        )),
+        Line::raw(""),
+        Line::from(vec![
+            Span::styled("  Features: ", Style::default().fg(Color::Yellow)),
+            Span::styled(
+                "auto-restart, timeouts, blackout",
+                Style::default().fg(Color::Gray),
+            ),
+        ]),
+        Line::from(Span::styled(
+            "  windows, live output, and more.",
+            Style::default().fg(Color::Gray),
+        )),
+        Line::raw(""),
+        Line::from(vec![
+            Span::styled("  GitHub:  ", Style::default().fg(Color::Yellow)),
+            Span::styled(
+                "github.com/jimmyalcala/runme",
+                Style::default().fg(Color::White),
+            ),
+        ]),
+        Line::from(vec![
+            Span::styled("  License: ", Style::default().fg(Color::Yellow)),
+            Span::styled("MIT", Style::default().fg(Color::White)),
+        ]),
+        Line::raw(""),
+        Line::from(Span::styled(
+            "  Press any key to close",
+            Style::default().fg(Color::DarkGray),
+        )),
+    ];
+
+    let height = lines.len() as u16 + 2;
+    let width = 48;
+    let x = area.width.saturating_sub(width) / 2;
+    let y = area.height.saturating_sub(height) / 2;
+    let popup = Rect::new(x, y, width.min(area.width), height.min(area.height));
+
+    frame.render_widget(Clear, popup);
+    frame.render_widget(
+        Paragraph::new(lines).block(
+            Block::default()
+                .title(Span::styled(
+                    " About ",
+                    Style::default().fg(COLOR_ACCENT).add_modifier(Modifier::BOLD),
+                ))
+                .borders(Borders::ALL)
+                .border_type(BorderType::Rounded)
+                .style(Style::default().bg(Color::Rgb(30, 30, 45))),
+        ),
+        popup,
     );
 }

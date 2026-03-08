@@ -51,6 +51,8 @@ pub struct App {
     pub rx: Receiver<AppEvent>,
     pub should_quit: bool,
     pub viewport_height: usize,
+    pub show_help: bool,
+    pub show_about: bool,
 }
 
 impl App {
@@ -100,6 +102,8 @@ impl App {
             rx,
             should_quit: false,
             viewport_height: 20,
+            show_help: false,
+            show_about: false,
         }
     }
 
@@ -129,6 +133,10 @@ impl App {
         cmd.args(&c.args)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+
+        if let Some(ref dir) = c.working_dir {
+            cmd.current_dir(dir);
+        }
 
         for (k, v) in &c.env {
             cmd.env(k, v);
@@ -314,6 +322,16 @@ impl App {
             return;
         }
 
+        if self.show_help {
+            self.show_help = false;
+            return;
+        }
+
+        if self.show_about {
+            self.show_about = false;
+            return;
+        }
+
         let id = self.selected;
         let n = self.processes.len();
         let vh = self.viewport_height;
@@ -370,6 +388,14 @@ impl App {
 
             KeyCode::Char('c') => {
                 self.processes[self.selected].output.clear();
+            }
+
+            KeyCode::Char('?') => {
+                self.show_help = true;
+            }
+
+            KeyCode::Char('a') => {
+                self.show_about = true;
             }
 
             _ => {}
