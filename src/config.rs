@@ -44,6 +44,10 @@ pub struct ScriptConfig {
     /// Kill the process if it runs longer than this many seconds (0 = no timeout)
     #[serde(default)]
     pub timeout_secs: u64,
+
+    /// Working directory for the process (default: current directory)
+    #[serde(default)]
+    pub working_dir: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -264,6 +268,7 @@ mod tests {
             restart_delay_secs: 5,
             blackout,
             timeout_secs: 0,
+            working_dir: None,
         }
     }
 
@@ -973,5 +978,95 @@ mod tests {
         assert_eq!(s.blackout.len(), 1);
         assert_eq!(s.env.get("MODE").unwrap(), "production");
         assert_eq!(s.restart_delay_secs, 10);
+    }
+
+    // ─── Working directory config parsing ──────────────────────────────
+
+    #[test]
+    fn parse_toml_with_working_dir() {
+        let toml_str = r#"
+            [[scripts]]
+            name = "api"
+            command = "python3"
+            args = ["server.py"]
+            working_dir = "/home/user/projects/api"
+        "#;
+        let config: Config = toml::from_str(toml_str).unwrap();
+        assert_eq!(
+            config.scripts[0].working_dir.as_deref(),
+            Some("/home/user/projects/api")
+        );
+    }
+
+    #[test]
+    fn parse_toml_without_working_dir() {
+        let toml_str = r#"
+            [[scripts]]
+            name = "test"
+            command = "echo"
+        "#;
+        let config: Config = toml::from_str(toml_str).unwrap();
+        assert!(config.scripts[0].working_dir.is_none());
+    }
+
+    #[test]
+    fn parse_toml_mixed_working_dirs() {
+        let toml_str = r#"
+            [[scripts]]
+            name = "a"
+            command = "echo"
+            working_dir = "/tmp/a"
+
+            [[scripts]]
+            name = "b"
+            command = "echo"
+
+            [[scripts]]
+            name = "c"
+            command = "echo"
+            working_dir = "/opt/c"
+        "#;
+        let config: Config = toml::from_str(toml_str).unwrap();
+        assert_eq!(config.scripts[0].working_dir.as_deref(), Some("/tmp/a"));
+        assert!(config.scripts[1].working_dir.is_none());
+        assert_eq!(config.scripts[2].working_dir.as_deref(), Some("/opt/c"));
+    }
+
+    #[test]
+    fn parse_toml_working_dir_relative_path() {
+        let toml_str = r#"
+            [[scripts]]
+            name = "test"
+            command = "echo"
+            working_dir = "./scripts"
+        "#;
+        let config: Config = toml::from_str(toml_str).unwrap();
+        assert_eq!(config.scripts[0].working_dir.as_deref(), Some("./scripts"));
+    }
+
+    #[test]
+    fn parse_toml_all_features_with_working_dir() {
+        let toml_str = r#"
+            [[scripts]]
+            name = "full"
+            command = "python3"
+            args = ["job.py"]
+            working_dir = "/opt/jobs"
+            autostart = true
+            auto_restart = true
+            restart_delay_secs = 10
+            timeout_secs = 600
+            blackout = [
+                { start = "Sat 18:00", end = "Sun 15:00" },
+            ]
+            [scripts.env]
+            MODE = "production"
+        "#;
+        let config: Config = toml::from_str(toml_str).unwrap();
+        let s = &config.scripts[0];
+        assert_eq!(s.working_dir.as_deref(), Some("/opt/jobs"));
+        assert_eq!(s.timeout_secs, 600);
+        assert_eq!(s.blackout.len(), 1);
+        assert_eq!(s.env.get("MODE").unwrap(), "production");
     }
 }
