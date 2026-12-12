@@ -53,6 +53,10 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     if app.show_about {
         draw_about(frame, area);
     }
+
+    if app.show_info {
+        draw_info(frame, app, area);
+    }
 }
 
 // ─── Header ──────────────────────────────────────────────────────────────────
@@ -227,6 +231,7 @@ fn draw_footer(frame: &mut Frame, area: Rect) {
         ("PgUp/Dn","scroll"),
         ("g/G",    "top/end"),
         ("c",      "clear"),
+        ("i",      "info"),
         ("?",      "help"),
         ("a",      "about"),
         ("q",      "quit"),
@@ -264,7 +269,9 @@ fn draw_help(frame: &mut Frame, area: Rect) {
         ("g",                 "Jump to the beginning of output"),
         ("G",                 "Jump to the end (follow mode)"),
         ("c",                 "Clear the output of the selected script"),
+        ("i",                 "Show info for the selected script"),
         ("?",                 "Toggle this help screen"),
+        ("a",                 "About runme"),
         ("q",                 "Quit (kills all child processes)"),
     ];
 
@@ -371,6 +378,130 @@ fn draw_about(frame: &mut Frame, area: Rect) {
             Block::default()
                 .title(Span::styled(
                     " About ",
+                    Style::default().fg(COLOR_ACCENT).add_modifier(Modifier::BOLD),
+                ))
+                .borders(Borders::ALL)
+                .border_type(BorderType::Rounded)
+                .style(Style::default().bg(Color::Rgb(30, 30, 45))),
+        ),
+        popup,
+    );
+}
+
+// ─── Info overlay ────────────────────────────────────────────────────────────
+
+fn info_row<'a>(label: &'a str, value: String) -> Line<'a> {
+    Line::from(vec![
+        Span::styled(
+            format!("  {:18}", label),
+            Style::default().fg(Color::Yellow),
+        ),
+        Span::styled(value, Style::default().fg(Color::White)),
+    ])
+}
+
+fn draw_info(frame: &mut Frame, app: &App, area: Rect) {
+    let p = &app.processes[app.selected];
+    let c = &p.config;
+
+    let (status_text, status_color) = match &p.status {
+        Status::Running       => ("running".to_string(),    COLOR_RUNNING),
+        Status::Stopped       => ("stopped".to_string(),    COLOR_STOPPED),
+        Status::Crashed(code) => (format!("crashed ({})", code), COLOR_CRASHED),
+        Status::Restarting(s) => (format!("restarting in {}s", s), COLOR_RESTARTING),
+        Status::BlackedOut    => ("blacked out".to_string(), COLOR_BLACKEDOUT),
+    };
+
+    let mut lines: Vec<Line> = vec![Line::raw("")];
+
+    // Status with color
+    lines.push(Line::from(vec![
+        Span::styled(
+            format!("  {:18}", "Status:"),
+            Style::default().fg(Color::Yellow),
+        ),
+        Span::styled(status_text, Style::default().fg(status_color).add_modifier(Modifier::BOLD)),
+    ]));
+
+    // PID
+    let pid_str = p.pid.map(|pid| pid.to_string()).unwrap_or_else(|| "-".to_string());
+    lines.push(info_row("PID:", pid_str));
+
+    // Uptime
+    if let Some(started) = p.started_at {
+        let elapsed = started.elapsed().as_secs();
+        let h = elapsed / 3600;
+        let m = (elapsed % 3600) / 60;
+        let s = elapsed % 60;
+        lines.push(info_row("Uptime:", format!("{}h {:02}m {:02}s", h, m, s)));
+    }
+
+    lines.push(info_row("Restarts:", p.restart_count.to_string()));
+
+    lines.push(Line::raw(""));
+
+    // Config
+    lines.push(info_row("Command:", c.command.clone()));
+
+    if !c.args.is_empty() {
+        lines.push(info_row("Args:", c.args.join(" ")));
+    }
+
+    let dir = c.working_dir.as_deref().unwrap_or("(current directory)");
+    lines.push(info_row("Working dir:", dir.to_string()));
+
+    lines.push(info_row("Autostart:", c.autostart.to_string()));
+    lines.push(info_row("Auto-restart:", c.auto_restart.to_string()));
+    lines.push(info_row("Restart delay:", format!("{}s", c.restart_delay_secs)));
+
+    if c.timeout_secs > 0 {
+        lines.push(info_row("Timeout:", format!("{}s", c.timeout_secs)));
+    } else {
+        lines.push(info_row("Timeout:", "none".to_string()));
+    }
+
+    if !c.blackout.is_empty() {
+        let windows: Vec<String> = c.blackout.iter()
+            .map(|bw| format!("{} → {}", bw.start, bw.end))
+            .collect();
+        lines.push(info_row("Blackout:", windows[0].clone()));
+        for w in windows.iter().skip(1) {
+            lines.push(info_row("", w.clone()));
+        }
+    } else {
+        lines.push(info_row("Blackout:", "none".to_string()));
+    }
+
+    // Env: names only. Values are hidden because they often hold secrets.
+    if !c.env.is_empty() {
+        let mut env_keys: Vec<&String> = c.env.keys().collect();
+        env_keys.sort();
+        lines.push(info_row("Env:", format!("{}=••••", env_keys[0])));
+        for k in env_keys.iter().skip(1) {
+            lines.push(info_row("", format!("{}=••••", k)));
+        }
+    }
+
+    lines.push(Line::raw(""));
+    lines.push(Line::from(Span::styled(
+        "  Press any key to close",
+        Style::default().fg(Color::DarkGray),
+    )));
+
+    let height = lines.len() as u16 + 2;
+    let width = 60;
+    let x = area.width.saturating_sub(width) / 2;
+    let y = area.height.saturating_sub(height) / 2;
+    let popup = Rect::new(x, y, width.min(area.width), height.min(area.height));
+
+    let title = format!(" {} ", c.name);
+
+    frame.render_widget(Clear, popup);
+    frame.render_widget(
+        Paragraph::new(lines).block(
+            Block::default()
+                .title(Span::styled(
+                    title,
                     Style::default().fg(COLOR_ACCENT).add_modifier(Modifier::BOLD),
                 ))
                 .borders(Borders::ALL)

@@ -247,7 +247,9 @@ Blackout configuration errors:
 | `g` | Jump to the beginning of output |
 | `G` | Jump to the end (follow mode) |
 | `c` | Clear the output of the selected script |
+| `i` | Show configuration and runtime info for the selected script |
 | `?` | Show help overlay |
+| `a` | Show about screen |
 | `q` | Quit (kills all child processes) |
 
 ---

@@ -53,6 +53,7 @@ pub struct App {
     pub viewport_height: usize,
     pub show_help: bool,
     pub show_about: bool,
+    pub show_info: bool,
 }
 
 impl App {
@@ -104,6 +105,7 @@ impl App {
             viewport_height: 20,
             show_help: false,
             show_about: false,
+            show_info: false,
         }
     }
 
@@ -332,6 +334,11 @@ impl App {
             return;
         }
 
+        if self.show_info {
+            self.show_info = false;
+            return;
+        }
+
         let id = self.selected;
         let n = self.processes.len();
         let vh = self.viewport_height;
@@ -396,6 +403,10 @@ impl App {
 
             KeyCode::Char('a') => {
                 self.show_about = true;
+            }
+
+            KeyCode::Char('i') => {
+                self.show_info = true;
             }
 
             _ => {}
